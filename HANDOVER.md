@@ -2,8 +2,10 @@
 
 Living note shared by Claude Code on the VPS and Claude Desktop. Read it at the start of a session, update it at the end (protocol at the end of `CLAUDE.md`). It holds state and decisions, not code. No secrets in here. Ground rules, operational facts and conventions are in `CLAUDE.md` and are authoritative.
 
-## 1. State (written 2026-11-17, VPS session; facts checked that day)
-- **`master` = `origin/master` at `3b32c2d`, deployed 2026-11-17** (fast-forward of `desktop/question-media-richtext`: question media with PDF slides via vendored pdf.js and YouTube embeds, text formatting markers for hosts, `server/fmt.js`). PM2 `floor-quiz` restarted with 0 games, health ok. Smoke 276 passed in a worktree before merging. Rollback copy (code, database, uploads): `/var/backups/floor-quiz-20261117-143822` (pre-merge commit `850f5bc`, in `PRE_MERGE_COMMIT`).
+## 1. State (written 2026-11-28, VPS session; facts checked that day)
+- **`master` = `origin/master` at `ad8cbfc`, deployed 2026-11-28** (fast-forward of `desktop/review-fixes`: strict answers, unsaved-results copy and warning, `attempts` in `/api/health` and flush on shutdown, kick ban per device). PM2 `floor-quiz` restarted with 0 games, health ok with `attempts: 0`. Smoke 286 passed in a worktree before merging. Rollback copy (code, database, uploads): `/var/backups/floor-quiz-20261128-094708` (pre-merge commits in `PRE_MERGE_COMMIT`).
+- **Backups:** no scheduled backup exists for floor-quiz (no cron for root or `deploy`, nothing in `/etc/cron.d`), and the `sqlite3` CLI is not installed, so the line in `deploy/DEPLOY.md` would fail as written. Only the manual pre-deploy copies in `/var/backups/floor-quiz-*` exist. Proposal with rotation sent to the owner, not installed (section 4).
+- **Unmerged local branch:** `cli/induction-quizzes` (`a25e274`, seed script and `data/induction-quizzes.json`, from 2026-11-20) is local only, not merged or pushed, waiting for the owner. It was the checked-out branch until this deploy; the checkout is now on `master`. No runtime effect: the quizzes are already in the database.
 - **Third party:** the CSP now allows `frame-src https://www.youtube-nocookie.com`; the YouTube embed loads from Google when a question shows. Say so in any privacy note.
 - **Retention:** `RETENTION_DAYS` is not set in `.env`, so the default of 365 days applies.
 - **Earlier releases:** 2026-11-06 avatars and host music; 2026-11-01 `lastRank`, nodemailer 10.3.1, `allowScripts`; 2026-10-26 "Sunny Sticker"; before that pictures and GIFs, Giphy, "What's new", 7 languages.
@@ -12,13 +14,13 @@ Living note shared by Claude Code on the VPS and Claude Desktop. Read it at the 
 - **GitHub:** private `git@github.com:theraiderpt/floor-quiz.git`, branch `master`. Push after every deploy.
 
 ## 2. In progress (claims)
-2026-11-28 | Claude Desktop | `desktop/review-fixes` | answer validation, unsaved results, health/shutdown, kick ban. Pushed, not merged: remove when it lands. Before starting anything bigger than a small fix, add a line here on your branch: `date | tool | branch | area`.
+None. Before starting anything bigger than a small fix, add a line here on your branch: `date | tool | branch | area`.
 
 ## 3. Owner decisions still open
 None recorded. Anything that changes game flow, scoring or the visual direction goes through the owner first.
 
 ## 4. Next steps
-- **VPS check (from the 2026-11-28 review, owner decided: no offsite backups):** is the daily `sqlite3 .backup` cron from `deploy/DEPLOY.md` installed? As documented it never deletes old copies (disk fills, which is exactly what makes a results write fail), skips `uploads/`, and keeps results past `RETENTION_DAYS`. Add rotation (e.g. `find /var/backups -name 'floor-quiz-*.db' -mtime +14 -delete`) and report back. Also watch `/var/lib/floor-quiz/unsaved/`: any file there is a game whose results failed to save; it holds names and emails, so delete it once recovered.
+- **Backup cron (owner decides, from the 2026-11-28 review, no offsite backups):** none installed (section 1). Proposed: install `sqlite3` (or use `better-sqlite3` from `node_modules`), a daily `.backup` of the database plus `uploads/`, and delete copies older than 14 days. Waiting for the owner to approve the exact crontab line. Keep watching `/var/lib/floor-quiz/unsaved/` (absent on 2026-11-28): any file there is a game whose results failed to save; it holds names and emails, so delete it once recovered.
 - Agreed as "next", not done: check the deadline inside `submitAnswer` with the same 250 ms grace (review Q3); `crypto.randomInt` for PINs (Q4). Later: CI running smoke, a recorded load run, async scrypt only if measured.
 - Not verified after the 2026-11-09 deploy: the uploads folder was created (Giphy copy ran, no `giphy copy failed` seen) but not every quiz was inspected; the retention job logged nothing; `/demo` and the podium sounds were not tried on a real phone, projector or speakers.
 - Small items from the 2026-11-06 review, not fixed, not agreed: open builder pushes Join below the fold on a 380x700 phone; `Sound.music` is called unguarded in `host.js` `show()` (use `Sound.music?.()` if a stale cache is ever seen); the "What's new" entry does not mention the lobby music loop.
@@ -34,6 +36,8 @@ None recorded. Anything that changes game flow, scoring or the visual direction 
 - Claude Desktop sessions cannot reach the VPS or its `~/.claude` notes: put what matters here.
 
 ## 6. Session log (newest first)
+### 2026-11-28 (deploy) | Claude Code on the VPS | `master` fast-forwarded to `desktop/review-fixes` (`ad8cbfc`), deployed, pushed
+Deployed on the owner's instruction. Backup first (code, database via `better-sqlite3` backup with integrity ok, uploads) in `/var/backups/floor-quiz-20261128-094708`. Smoke 286 passed in a worktree with `node_modules` symlinked. Health had `games: 0` (no `attempts` field before this deploy), then `pm2 restart floor-quiz`. Verified: health `{"ok":true,"games":0,"attempts":0}`, `/`, `/host` and `/demo` 200 locally and through `https://cxquiz.tech`, pm2 logs show a clean start and no new error-log lines (last one is the old 2026-11-10 mail failure). Backup check: no cron, no `sqlite3` CLI, `unsaved/` does not exist. The checkout was on the local branch `cli/induction-quizzes`; switched to `master`, the branch is kept as is. Not verified: phones and projector in a real room, the unsaved-results warning in a browser. Branch `origin/desktop/review-fixes` is merged and can be deleted.
 ### 2026-11-28 | Claude Desktop | `desktop/review-fixes`, pushed, not merged or deployed
 Owner shared a ChatGPT code review; I verified each point against `master` 1104159 (verdict in chat: no P0/P1, it overstated Q1, missed the blank numeric box). Owner approved the "now" block and decided: deploy waits for self-paced attempts (yes), offsite backups (no), kicked players stay out (yes).
 - **Strict answers:** `evaluateAnswer` and both `translateAnswer`s accept numbers only (`isOptionIndex`); `""`, `null`, booleans, strings and `[""]` used to coerce to 0. Phone and self-paced numeric pads no longer submit an empty box as 0.
