@@ -12,12 +12,14 @@ Living note shared by Claude Code on the VPS and Claude Desktop. Read it at the 
 - **GitHub:** private `git@github.com:theraiderpt/floor-quiz.git`, branch `master`. Push after every deploy.
 
 ## 2. In progress (claims)
-None. Before starting anything bigger than a small fix, add a line here on your branch: `date | tool | branch | area`.
+2026-11-28 | Claude Desktop | `desktop/review-fixes` | answer validation, unsaved results, health/shutdown, kick ban. Pushed, not merged: remove when it lands. Before starting anything bigger than a small fix, add a line here on your branch: `date | tool | branch | area`.
 
 ## 3. Owner decisions still open
 None recorded. Anything that changes game flow, scoring or the visual direction goes through the owner first.
 
 ## 4. Next steps
+- **VPS check (from the 2026-11-28 review, owner decided: no offsite backups):** is the daily `sqlite3 .backup` cron from `deploy/DEPLOY.md` installed? As documented it never deletes old copies (disk fills, which is exactly what makes a results write fail), skips `uploads/`, and keeps results past `RETENTION_DAYS`. Add rotation (e.g. `find /var/backups -name 'floor-quiz-*.db' -mtime +14 -delete`) and report back. Also watch `/var/lib/floor-quiz/unsaved/`: any file there is a game whose results failed to save; it holds names and emails, so delete it once recovered.
+- Agreed as "next", not done: check the deadline inside `submitAnswer` with the same 250 ms grace (review Q3); `crypto.randomInt` for PINs (Q4). Later: CI running smoke, a recorded load run, async scrypt only if measured.
 - Not verified after the 2026-11-09 deploy: the uploads folder was created (Giphy copy ran, no `giphy copy failed` seen) but not every quiz was inspected; the retention job logged nothing; `/demo` and the podium sounds were not tried on a real phone, projector or speakers.
 - Small items from the 2026-11-06 review, not fixed, not agreed: open builder pushes Join below the fold on a 380x700 phone; `Sound.music` is called unguarded in `host.js` `show()` (use `Sound.music?.()` if a stale cache is ever seen); the "What's new" entry does not mention the lobby music loop.
 - Idea only: send one real invite email to confirm SMTP after the nodemailer 10 upgrade.
@@ -32,6 +34,14 @@ None recorded. Anything that changes game flow, scoring or the visual direction 
 - Claude Desktop sessions cannot reach the VPS or its `~/.claude` notes: put what matters here.
 
 ## 6. Session log (newest first)
+### 2026-11-28 | Claude Desktop | `desktop/review-fixes`, pushed, not merged or deployed
+Owner shared a ChatGPT code review; I verified each point against `master` 1104159 (verdict in chat: no P0/P1, it overstated Q1, missed the blank numeric box). Owner approved the "now" block and decided: deploy waits for self-paced attempts (yes), offsite backups (no), kicked players stay out (yes).
+- **Strict answers:** `evaluateAnswer` and both `translateAnswer`s accept numbers only (`isOptionIndex`); `""`, `null`, booleans, strings and `[""]` used to coerce to 0. Phone and self-paced numeric pads no longer submit an empty box as 0.
+- **Unsaved results:** if `store.sessions.close` throws at game end, `keepUnsaved()` writes a JSON copy to `<db dir>/unsaved/`, `final` carries `saved: false` and `sessionId: null`, and the host's final screen shows a translated warning instead of the CSV button. Same copy for self-paced `finish()`. A full disk can refuse the copy too; then only the log line remains.
+- **Health and shutdown:** `/api/health` adds `attempts` (unfinished self-paced attempts touched in the last 15 minutes). `shutdown()` now calls `attempts.flush()`, which saves every unfinished attempt that answered something. CLAUDE.md deploy rule updated: restart only when `games` and `attempts` are both 0.
+- **Kick ban:** the phone sends a random `device` id (localStorage `fq-device`) on join; `Game.ban()` remembers it, plus the email in email mode, for that game only (memory, never stored). Rejoin returns `code: kicked` (`err.kicked` in 7 languages). Clearing browser storage gets round it; acceptable for a lobby.
+- **Verified:** `npm run smoke` 286 passed (10 new: junk answers rejected, real answers still score, failed write gives `saved:false` and a kept file, normal end `saved:true`, health counts an attempt, flush saves it, kicked device refused, other device allowed). Before the fix, a local probe showed every junk value accepted. Not verified: phones and projector in a real room, the warning screen in a browser.
+- **Left:** merge and deploy by the VPS session (restart needed), then the VPS backup check above.
 ### 2026-11-17 (deploy) | Claude Code on the VPS | `master` fast-forwarded to `desktop/question-media-richtext` (`3b32c2d`), deployed, pushed
 Deployed on the owner's instruction. Backup first (code, database, uploads), smoke 276 green in a worktree, 0 games, `pm2 restart floor-quiz`. Verified through `https://cxquiz.tech`: `/host`, `/demo`, `/vendor/pdfjs/pdf.min.mjs` and `pdf.worker.min.mjs` all 200, both `.mjs` served as `application/javascript` (Caddy needed no change), CSP on `/host` has `frame-src https://www.youtube-nocookie.com`, pm2 logs show a clean start (the only error-log line is an old mail failure from 2026-11-10). Not verified: a real PDF upload or YouTube playback on the live site, phones, projector. Branch `origin/desktop/question-media-richtext` is merged and can be deleted.
 ### 2026-11-17 | Claude Desktop | `desktop/question-media-richtext`, pushed, not merged or deployed

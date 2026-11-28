@@ -13,8 +13,10 @@ Production domain: **cxquiz.tech**. Runs on a Hostinger KVM 2 VPS, Ubuntu 24.04.
   break auth/sessions app-wide, so treat that as the kind of high-risk change worth flagging
   before doing it, same as a schema change.
 - **Check before restarting the service, don't ask by default.** `curl -s localhost:3000/api/health`
-  reports `games`. If it is `0`, restart freely as part of a deploy. If it is non-zero, a session
-  is live and a restart disconnects a whole room: wait for it to end (poll `/api/health`, or check
+  reports `games` (live rooms) and `attempts` (self-paced quizzes with activity in the last 15
+  minutes). If both are `0`, restart freely as part of a deploy. Owner decision 2026-11-28: a deploy
+  waits for self-paced attempts too; older idle ones are saved automatically on shutdown. If either
+  is non-zero, someone is mid-quiz and a restart disconnects them: wait for it to end (poll `/api/health`, or check
   `pm2 logs` for the room closing) rather than interrupting it, and only ask if it's been live for
   an unusually long time and you suspect it's stuck.
 - For agreed-upon work (a fix or feature already discussed and approved in chat), you have
@@ -57,7 +59,7 @@ CLI. After a deploy, commit and `git push origin master` so GitHub matches what 
 ## Commands
 
 ```bash
-npm run smoke            # full game + admin/host/invite/quota checks, 276 assertions. Run before every restart.
+npm run smoke            # full game + admin/host/invite/quota checks, 286 assertions. Run before every restart.
 node test/load.js 150    # concurrent player load test
 sudo -u deploy -i pm2 logs floor-quiz --lines 50 --nostream
 sudo -u deploy -i pm2 restart floor-quiz

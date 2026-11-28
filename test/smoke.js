@@ -936,6 +936,22 @@ check("a kicked player's socket leaves the game room", !roomIds.includes(doomed.
 const kickedAnswer = await new Promise(r => doomed.sock.emit("player:answer", { answer: 0 }, r));
 check("a kicked socket can no longer act as a player", kickedAnswer.code === "not_in_game", JSON.stringify(kickedAnswer));
 
+/* A kicked phone cannot come back under another name: same device id is refused, a different phone is not. */
+const banJoin = async (name, device) => {
+  const sock = ioc(base, { transports: ["websocket"] });
+  await new Promise(r => sock.on("connect", r));
+  const res = await new Promise(r => sock.emit("player:join", { pin: rGame.pin, name, device }, r));
+  return { sock, res };
+};
+const pest = await banJoin("Pest", "dev-pest-0001");
+await new Promise(r => rHost.emit("host:kick", { playerId: pest.res.playerId }, r));
+const pestBack = await banJoin("Totally Not Pest", "dev-pest-0001");
+check("a kicked phone cannot rejoin the same game under a new name", pestBack.res.code === "kicked", JSON.stringify(pestBack.res));
+const neighbour = await banJoin("Neighbour", "dev-other-0002");
+check("another phone can still join after a kick", Boolean(neighbour.res.playerId), JSON.stringify(neighbour.res));
+await new Promise(r => rHost.emit("host:kick", { playerId: neighbour.res.playerId }, r));
+[pest, pestBack, neighbour].forEach(x => x.sock.disconnect());
+
 const rQ1 = waitFor(formula.sock, "state", st => st.phase === "question");
 rHost.emit("host:start");
 await rQ1;
@@ -1491,6 +1507,63 @@ check("results past the retention period are deleted with their player rows",
   const need = Object.keys(loc.FQ_LOCALES.en).filter(k => /^(host\.(fmt|slides|yt|media)|media\.)/.test(k));
   const missing = ["fr", "de", "es", "el", "pt", "ro"].flatMap(l => need.filter(k => !loc.FQ_LOCALES[l][k]).map(k => l + ":" + k));
   check("media and formatting strings exist in all seven languages", need.length >= 28 && !missing.length, missing.join(", "));
+}
+
+/* ---- review fixes: strict answers, unsaved results, health and shutdown ---- */
+{
+  const { evaluateAnswer, Game } = await import("../server/game.js");
+  const sq = sanitiseQuiz({ questions: [
+    { q: "s", t: 20, opts: ["a", "b", "c"], correct: 0 },
+    { type: "multi", q: "m", t: 20, opts: ["a", "b", "c"], correct: [0] },
+    { type: "numeric", q: "n", t: 20, target: 0, tolerance: 0 }
+  ] }).questions;
+  const junk = ["", " ", null, false, true, [], [0], [""], [null], "0", "1", {}];
+  const leaks = [];
+  for (const q of sq) for (const v of junk) {
+    if (q.type === "multi" && Array.isArray(v) && v.length === 1 && v[0] === 0) continue; // [0] is a real multi answer
+    if (evaluateAnswer(q, v).valid) leaks.push(q.type + ":" + JSON.stringify(v));
+  }
+  check("blank, null, boolean, string and array answers are rejected, not read as 0", !leaks.length, leaks.join(" "));
+  check("real answers still count", evaluateAnswer(sq[0], 0).correct === true && evaluateAnswer(sq[1], [0]).correct === true &&
+    evaluateAnswer(sq[2], 0).correct === true && evaluateAnswer(sq[2], 2.5).valid === true && evaluateAnswer(sq[1], [0, 0]).answer.length === 1);
+
+  /* The results write fails at game end: the host is told, nothing links to missing results, a copy is kept. */
+  const unsavedDir = path.join(path.dirname(cfg.dbPath), "unsaved");
+  const filesBefore = fs.existsSync(unsavedDir) ? fs.readdirSync(unsavedDir).length : 0;
+  const sent = [];
+  const fakeIo = { to: () => ({ emit: (ev, data) => sent.push([ev, data]) }) };
+  const g = new Game({ pin: "9998", quiz: { title: "Disk full", questions: [sq[0]] }, quizId: null, io: fakeIo, hostId: hostA.id, maxPlayers: 10 });
+  g.addPlayer({ id: "sock-1" }, "Keeper");
+  g.qIndex = 0;
+  const realClose = store.sessions.close;
+  store.sessions.close = () => { throw new Error("SQLITE_FULL: database or disk is full"); };
+  const realErr = console.error; console.error = () => {};
+  try { g.end(); } finally { store.sessions.close = realClose; console.error = realErr; }
+  const fin = sent.find(([ev]) => ev === "final")?.[1];
+  check("a failed results write tells the host and hides the download", fin?.saved === false && fin.sessionId === null, JSON.stringify(fin));
+  const keptFiles = fs.existsSync(unsavedDir) ? fs.readdirSync(unsavedDir) : [];
+  const kept = keptFiles.length > filesBefore ? JSON.parse(fs.readFileSync(path.join(unsavedDir, keptFiles.sort().at(-1)), "utf8")) : null;
+  check("a copy of the unsaved results is kept beside the database", kept?.standings?.[0]?.name === "Keeper" && kept.title === "Disk full", JSON.stringify(kept)?.slice(0, 160));
+  const okSent = [];
+  const g2 = new Game({ pin: "9997", quiz: { title: "Fine", questions: [sq[0]] }, quizId: null, io: { to: () => ({ emit: (ev, d) => okSent.push([ev, d]) }) }, hostId: hostA.id, maxPlayers: 10 });
+  g2.addPlayer({ id: "sock-2" }, "Fine");
+  g2.qIndex = 0;
+  g2.end();
+  check("a normal game end reports its results as saved", okSent.find(([ev]) => ev === "final")?.[1]?.saved === true);
+
+  /* Self-paced: in progress shows in /api/health, and shutdown saves answered attempts. */
+  const tq = await (await fetch(base + "/api/quizzes", { method: "POST", headers: { ...jsonHdr, Cookie: cookie },
+    body: JSON.stringify({ title: "Restart safe", deliveryMode: "selfpaced", questions: [{ q: "A", t: 20, opts: ["x", "y"], correct: 0 }, { q: "B", t: 20, opts: ["x", "y"], correct: 1 }] }) })).json();
+  const st = await (await fetch(base + "/api/selfpaced/" + tq.shareToken + "/start", { method: "POST", headers: jsonHdr, body: JSON.stringify({ name: "Midway" }) })).json();
+  await fetch(base + "/api/selfpaced/attempts/" + st.attemptId + "/answer", { method: "POST", headers: jsonHdr, body: JSON.stringify({ answer: 0, qIndex: st.question.qIndex }) });
+  const hBefore = await (await fetch(base + "/api/health")).json();
+  check("/api/health counts self-paced attempts in progress", hBefore.attempts >= 1, JSON.stringify(hBefore));
+  const saved = attempts.flush();
+  const mid = attempts.get(st.attemptId);
+  const midSession = mid?.sessionId ? store.sessions.get(mid.sessionId, hostA.id) : null;
+  check("shutdown saves an unfinished attempt that answered something", saved >= 1 && midSession?.ended_at && midSession.results[0]?.name === "Midway", JSON.stringify(midSession)?.slice(0, 160));
+  const hAfter = await (await fetch(base + "/api/health")).json();
+  check("a saved attempt no longer holds up a deploy", hAfter.attempts < hBefore.attempts, JSON.stringify(hAfter));
 }
 
 /* ---- done ---- */

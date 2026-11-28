@@ -123,7 +123,7 @@ function join(rejoinWith) {
   if (!name) return ($("jErr").textContent = t("err.name_required"));
 
   $("jGo").disabled = true;
-  socket.emit("player:join", { pin, name, email, playerId: rejoinWith?.playerId, avatar }, res => {
+  socket.emit("player:join", { pin, name, email, playerId: rejoinWith?.playerId, avatar, device: deviceId() }, res => {
     $("jGo").disabled = false;
     if (!res || res.error) {
       Session.clear();
@@ -295,6 +295,20 @@ socket.on("cancelled", () => {
   show("s-join");
 });
 
+/* A random id for this phone, so a player the host kicked cannot rejoin the
+   same game under a new name. Kept only in this browser; the server holds
+   it in memory for the life of that one game. */
+function deviceId() {
+  try {
+    let id = localStorage.getItem("fq-device");
+    if (!id) {
+      id = crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem("fq-device", id);
+    }
+    return id;
+  } catch { return null; }
+}
+
 socket.on("kicked", () => {
   Session.clear();
   stopClock();
@@ -449,6 +463,8 @@ function renderNumericPad(pad) {
   const submit = el("button", "btn big", t("common.submit"));
   submit.addEventListener("click", () => {
     if (answered) return;
+    /* Number("") is 0: a tap on an empty box used to lock in a guess of zero. */
+    if (!input.value.trim()) return input.focus();
     const value = Number(input.value);
     if (!Number.isFinite(value)) return;
     input.disabled = true; submit.disabled = true;

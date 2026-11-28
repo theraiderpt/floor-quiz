@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { SCORING, FLOW, config } from "./config.js";
 import { store } from "./db.js";
 import { isGiphyUrl } from "./media.js";
@@ -120,12 +122,33 @@ export function sanitiseQuiz(input) {
    to skip streak/correctCount bookkeeping without treating the answer as
    wrong. Shared between the live Game below and the self-paced attempt
    engine in server/selfpaced.js so both score the exact same way. */
+/* Clients always send numbers. Coercing anything else (blank, null, false,
+   [] or [""]) used to turn it into 0, which counted as the first option or
+   a guess of zero. */
+/* Last resort when writing results fails (in practice, a full disk): keep a
+   JSON copy beside the database so they can be recovered by hand. If the
+   disk refuses this too, the log line is all that is left. */
+export function keepUnsaved(kind, data) {
+  try {
+    const dir = path.join(path.dirname(config.dbPath), "unsaved");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${kind}-${randomUUID().slice(0, 8)}.json`);
+    fs.writeFileSync(file, JSON.stringify(data));
+    console.error("Unsaved results kept in", file);
+    return file;
+  } catch (err) {
+    console.error("Could not keep unsaved results either:", err.message);
+    return null;
+  }
+}
+
+export const isOptionIndex = (v, count) => Number.isInteger(v) && v >= 0 && v < count;
+
 export function evaluateAnswer(question, payload) {
   if (question.type === "multi") {
-    const picked = Array.isArray(payload) ? [...new Set(payload.map(Number))] : null;
-    if (!picked || !picked.length || picked.some(i => !Number.isInteger(i) || i < 0 || i >= question.opts.length)) {
-      return { valid: false };
-    }
+    const n = question.opts.length;
+    if (!Array.isArray(payload) || !payload.length || !payload.every(i => isOptionIndex(i, n))) return { valid: false };
+    const picked = [...new Set(payload)];
     const correctSet = new Set(question.correct);
     const pickedSet = new Set(picked);
     const correct = correctSet.size === pickedSet.size && [...correctSet].every(i => pickedSet.has(i));
@@ -139,14 +162,14 @@ export function evaluateAnswer(question, payload) {
   }
 
   if (question.type === "numeric") {
-    const value = Number(payload);
-    if (!Number.isFinite(value)) return { valid: false };
+    if (typeof payload !== "number" || !Number.isFinite(payload)) return { valid: false };
+    const value = payload;
     const distance = Math.abs(value - question.target);
     return { valid: true, correct: distance <= question.tolerance, answer: value, distance };
   }
 
-  const idx = Number(payload);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= question.opts.length) return { valid: false };
+  const idx = payload;
+  if (!isOptionIndex(idx, question.opts.length)) return { valid: false };
   return { valid: true, correct: idx === question.correct, answer: idx };
 }
 
@@ -256,6 +279,7 @@ export class Game {
     this.answers = new Map();      // playerId -> evaluated answer + usedMs/points
     this.timer = null;
     this.questionEndsAt = 0;
+    this.banned = new Set();
     this.createdAt = Date.now();
     this.touchedAt = Date.now();
     /* No row for a game that is never saved (the /demo game). */
@@ -281,7 +305,16 @@ export class Game {
 
   /* ------------------------------------------------ players ------------- */
 
-  addPlayer(socket, rawName, existingId, rawEmail, rawAvatar) {
+  /* A kicked player stays out of this game: their phone's device id (and
+     their email, when the quiz asks for one) is remembered for its lifetime.
+     Clearing browser storage gets round it, which is fine for a lobby; the
+     host can kick again. */
+  ban(player) {
+    if (player.device) this.banned.add("d:" + player.device);
+    if (player.email) this.banned.add("e:" + player.email);
+  }
+
+  addPlayer(socket, rawName, existingId, rawEmail, rawAvatar, rawDevice) {
     this.touch();
     if (existingId && this.players.has(existingId)) {
       const p = this.players.get(existingId);
@@ -291,6 +324,11 @@ export class Game {
       p.connected = true;
       p.socketId = socket.id;
       return { player: p, rejoined: true };
+    }
+    const device = typeof rawDevice === "string" && /^[A-Za-z0-9-]{8,64}$/.test(rawDevice) ? rawDevice : null;
+    const emailIn = String(rawEmail || "").trim().toLowerCase();
+    if ((device && this.banned.has("d:" + device)) || (emailIn && this.banned.has("e:" + emailIn))) {
+      return { error: "The host removed you from that game.", code: "kicked" };
     }
     if (this.phase !== "lobby") return { error: "That game has already started.", code: "game_started" };
     if (this.players.size >= this.maxPlayers) return { error: "This game is full.", code: "game_full" };
@@ -314,6 +352,7 @@ export class Game {
       id: randomUUID(),
       name,
       email: isValidEmail(email) ? email : null,
+      device,
       avatar: cleanAvatar(rawAvatar),
       socketId: socket.id,
       connected: true,
@@ -450,10 +489,7 @@ export class Game {
      the raw payload through untouched. */
   translateAnswer(player, question, rawAnswer) {
     if (!question.shuffle || !player.optOrder) return rawAnswer;
-    const toCanonical = shown => {
-      const i = Number(shown);
-      return Number.isInteger(i) && i >= 0 && i < player.optOrder.length ? player.optOrder[i] : shown;
-    };
+    const toCanonical = shown => isOptionIndex(shown, player.optOrder.length) ? player.optOrder[shown] : shown;
     if (question.type === "multi") return Array.isArray(rawAnswer) ? rawAnswer.map(toCanonical) : rawAnswer;
     return toCanonical(rawAnswer);
   }
@@ -636,17 +672,25 @@ export class Game {
 
     this.phase = "final";
     const board = this.standings();
+    /* null: nothing to save (demo); false: the write failed, and the host is
+       told rather than shown a download link to results that do not exist. */
+    let saved = null;
     if (this.sessionId) {
+      const withLogs = board.map(({ avatar, ...p }) => ({ ...p, log: this.players.get(p.id)?.log || [] }));
+      const questions = this.quiz.questions.map(q => q.q);
       try {
-        const withLogs = board.map(({ avatar, ...p }) => ({ ...p, log: this.players.get(p.id)?.log || [] }));
-        store.sessions.close(this.sessionId, withLogs, this.quiz.questions.map(q => q.q));
+        store.sessions.close(this.sessionId, withLogs, questions);
+        saved = true;
         this.onSaved?.(this.sessionId);
       } catch (err) {
+        saved = false;
         console.error("Could not save results for session", this.sessionId, err.message);
+        keepUnsaved("live", { sessionId: this.sessionId, quizId: this.quizId, hostId: this.hostId, title: this.quiz.title, endedAt: new Date().toISOString(), questions, standings: withLogs });
       }
     }
+    this.saved = saved;
     this.broadcastState();
-    this.lastFinal = { board, sessionId: this.sessionId };
+    this.lastFinal = { board, sessionId: saved === false ? null : this.sessionId, saved };
     this.io.to(this.hostRoom).emit("final", this.lastFinal);
     const rankById = new Map(board.map((p, i) => [p.id, i + 1]));
     const top3 = board.slice(0, 3).map(p => ({ name: p.name, score: p.score, avatar: p.avatar }));

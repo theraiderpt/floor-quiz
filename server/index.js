@@ -616,7 +616,7 @@ app.get("/api/stats/quizzes/:groupKey/questions", requireHost, (req, res) => {
 /* Public: the join screens show players how long their answers are kept. */
 app.get("/api/privacy", (req, res) => res.json({ retentionDays: config.retentionDays }));
 
-app.get("/api/health", (req, res) => res.json({ ok: true, games: rooms.stats().games, uptime: Math.round(process.uptime()) }));
+app.get("/api/health", (req, res) => res.json({ ok: true, games: rooms.stats().games, attempts: attempts.inProgress(), uptime: Math.round(process.uptime()) }));
 
 /* -------------------------------------------------------- self-paced --- */
 /* Public, unauthenticated: the share token itself is the access control,
@@ -957,6 +957,7 @@ io.on("connection", socket => {
       }
       rooms.playerIndex.delete(p.socketId);
     }
+    if (p) g.ban(p);
     g.players.delete(playerId);
     g.answers.delete(playerId);
     g.broadcastLobby();
@@ -970,7 +971,7 @@ io.on("connection", socket => {
      covers undefined, so emit("player:join", null) used to throw here and
      take the whole process (and every live game) down. */
   on("player:join", (payload, ack) => {
-    const { pin, name, playerId, email, avatar } = payload ?? {};
+    const { pin, name, playerId, email, avatar, device } = payload ?? {};
     const pinText = String(pin ?? "").trim().slice(0, 8);
     const ip = clientIp(socket);
     if (pinLockedOut(ip)) return ack?.({ error: "Too many wrong PINs. Wait a minute.", code: "rate_pin" });
@@ -986,7 +987,7 @@ io.on("connection", socket => {
       return ack?.({ error: `No game running on PIN ${pinText}.`, code: "no_pin", pin: pinText });
     }
 
-    const res = game.addPlayer(socket, cleanName(name), playerId, email, avatar);
+    const res = game.addPlayer(socket, cleanName(name), playerId, email, avatar, device);
     if (res.error) return ack?.({ error: res.error, code: res.code });
 
     socket.join(game.room);
@@ -1063,6 +1064,12 @@ setInterval(purgeOldResults, 24 * 60 * 60 * 1000).unref();
 
 function shutdown(signal) {
   console.log(`${signal} received, closing.`);
+  try {
+    const n = attempts.flush();
+    if (n) console.log(`saved ${n} unfinished self-paced attempt(s) before exit`);
+  } catch (err) {
+    console.error("could not save self-paced attempts on exit:", err.message);
+  }
   io.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 8000).unref();

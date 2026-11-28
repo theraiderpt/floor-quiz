@@ -11,6 +11,38 @@
    host's own language and falls back to English for anything missing. */
 const CHANGELOG = [
   {
+    date: "2026-11-28",
+    items: [
+      {
+        en: "Tapping Submit on an empty number box no longer locks in a guess of zero.",
+        fr: "Appuyer sur Valider avec une case numérique vide n'enregistre plus une réponse de zéro.",
+        de: "Ein Tippen auf Senden bei leerem Zahlenfeld speichert keine Schätzung von null mehr.",
+        es: "Pulsar Enviar con la casilla numérica vacía ya no registra una respuesta de cero.",
+        el: "Το πάτημα της Υποβολής με κενό αριθμητικό πεδίο δεν καταχωρεί πια απάντηση μηδέν.",
+        pt: "Carregar em Submeter com a caixa numérica vazia já não regista uma resposta de zero.",
+        ro: "Apăsarea pe Trimite cu caseta numerică goală nu mai înregistrează un răspuns de zero."
+      },
+      {
+        en: "A player you remove from the lobby can no longer rejoin that game under another name.",
+        fr: "Un joueur retiré du salon ne peut plus revenir dans cette partie sous un autre nom.",
+        de: "Wer aus der Lobby entfernt wurde, kann dem Spiel nicht mehr unter anderem Namen beitreten.",
+        es: "Un jugador que saques de la sala ya no puede volver a esa partida con otro nombre.",
+        el: "Ένας παίκτης που αφαιρείς από τον χώρο αναμονής δεν μπορεί πια να επιστρέψει στο ίδιο παιχνίδι με άλλο όνομα.",
+        pt: "Um jogador que removas do lobby já não pode voltar a esse jogo com outro nome.",
+        ro: "Un jucător scos din lobby nu mai poate reveni în acel joc sub alt nume."
+      },
+      {
+        en: "If results ever fail to save, the final screen now says so instead of offering a download that would not work.",
+        fr: "Si les résultats ne peuvent pas être enregistrés, l'écran final l'indique au lieu de proposer un téléchargement qui ne fonctionnerait pas.",
+        de: "Falls Ergebnisse nicht gespeichert werden können, sagt der Schlussbildschirm das jetzt, statt einen Download anzubieten, der nicht funktioniert.",
+        es: "Si los resultados no se pueden guardar, la pantalla final lo indica en lugar de ofrecer una descarga que no funcionaría.",
+        el: "Αν τα αποτελέσματα δεν αποθηκευτούν, η τελική οθόνη το λέει αντί να προσφέρει λήψη που δεν θα λειτουργούσε.",
+        pt: "Se os resultados não forem guardados, o ecrã final passa a dizê-lo em vez de oferecer uma transferência que não funcionaria.",
+        ro: "Dacă rezultatele nu pot fi salvate, ecranul final spune acum acest lucru în loc să ofere o descărcare care nu ar funcționa."
+      }
+    ]
+  },
+  {
     date: "2026-11-17",
     items: [
       {

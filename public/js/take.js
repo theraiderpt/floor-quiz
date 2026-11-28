@@ -191,6 +191,8 @@ function renderNumericPad(pad) {
   const submitBtn = el("button", "btn big", t("common.submit"));
   submitBtn.addEventListener("click", () => {
     if (S.answered) return;
+    /* Number("") is 0: a tap on an empty box used to lock in a guess of zero. */
+    if (!input.value.trim()) return input.focus();
     const value = Number(input.value);
     if (!Number.isFinite(value)) return;
     input.disabled = true; submitBtn.disabled = true;

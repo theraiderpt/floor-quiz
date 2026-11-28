@@ -8,8 +8,7 @@ import {
   logEntry,
   optionText,
   publicQuestion,
-  shuffledOrder
-} from "./game.js";
+  shuffledOrder, isOptionIndex, keepUnsaved } from "./game.js";
 
 /* The self-paced player flow, deliberately kept separate from Game/Rooms in
    server/game.js: no lobby, no shared clock, no sockets, one player per
@@ -65,10 +64,7 @@ class Attempt {
      live Game's translateAnswer(). */
   translate(question, rawAnswer) {
     if (!question.shuffle || !this.optOrder) return rawAnswer;
-    const toCanonical = shown => {
-      const i = Number(shown);
-      return Number.isInteger(i) && i >= 0 && i < this.optOrder.length ? this.optOrder[i] : shown;
-    };
+    const toCanonical = shown => isOptionIndex(shown, this.optOrder.length) ? this.optOrder[shown] : shown;
     if (question.type === "multi") return Array.isArray(rawAnswer) ? rawAnswer.map(toCanonical) : rawAnswer;
     return toCanonical(rawAnswer);
   }
@@ -116,6 +112,7 @@ class Attempt {
       store.sessions.close(this.sessionId, [standing], this.quiz.questions.map(q => q.q));
     } catch (err) {
       console.error("Could not save results for self-paced attempt", this.id, err.message);
+      keepUnsaved("selfpaced", { attemptId: this.id, quizId: this.quizId, hostId: this.hostId, title: this.quiz.title, endedAt: new Date().toISOString(), questions: this.quiz.questions.map(q => q.q), standings: [standing] });
     }
   }
 
@@ -146,6 +143,7 @@ const MAX_ACTIVE_PER_QUIZ = 1500;
 const MAX_ACTIVE_TOTAL = 5000;
 const FINISHED_KEEP_MS = 15 * 60 * 1000;
 const ABANDONED_AFTER_MS = 3 * 60 * 60 * 1000;
+const IN_PROGRESS_MS = 15 * 60 * 1000;
 
 export class Attempts {
   constructor() {
@@ -188,6 +186,25 @@ export class Attempts {
   }
 
   get(id) { return this.attempts.get(id); }
+
+  /* Unfinished attempts with activity in the last 15 minutes. /api/health
+     reports this so a deploy waits for them; one idle for longer has walked
+     away and is saved by flush() on shutdown instead. */
+  inProgress(now = Date.now()) {
+    let n = 0;
+    for (const a of this.attempts.values()) if (!a.finished && a.touchedAt > now - IN_PROGRESS_MS) n++;
+    return n;
+  }
+
+  /* On shutdown: save every unfinished attempt that answered something, as
+     the sweep would have, so a restart never silently drops one. */
+  flush() {
+    let n = 0;
+    for (const a of this.attempts.values()) {
+      if (!a.finished && a.answered > 0) { a.finish(); n++; }
+    }
+    return n;
+  }
 
   activeTotal() {
     let n = 0;

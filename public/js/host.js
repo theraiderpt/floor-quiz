@@ -1055,6 +1055,7 @@ socket.on("final", d => {
   $("fWinner").textContent = d.board.length ? t("host.takesIt", { name: d.board[0].name }) : t("host.noPlayers");
   $("fExport").href = csvHref(d.sessionId);
   $("fExport").hidden = !d.sessionId;
+  $("fUnsaved").hidden = d.saved !== false;
 
   /* Places that don't exist (one or two players) are left out rather than
      drawn empty; the CSS pins each place to its own column and staggers
