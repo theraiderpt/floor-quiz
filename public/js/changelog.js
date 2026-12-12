@@ -11,6 +11,29 @@
    host's own language and falls back to English for anything missing. */
 const CHANGELOG = [
   {
+    date: "2026-12-12",
+    items: [
+      {
+        en: "New Christmas theme: pick Christmas as a quiz theme to dress up the projector, player phones and self-paced tests with festive colours, falling snow and holiday confetti, or cycle to it from the theme button. Players also get a Santa hat in the character builder.",
+        fr: "Nouveau thème Noël : choisissez Noël comme thème de quiz pour habiller le projecteur, les téléphones des joueurs et les tests autonomes aux couleurs des fêtes, avec neige et confettis, ou activez-le depuis le bouton de thème. Les joueurs disposent aussi d'un bonnet de Père Noël pour leur avatar.",
+        de: "Neues Weihnachtsthema: Wähle Weihnachten als Quiz-Thema, um Beamer, Handys und Selbstlern-Tests mit festlichen Farben, fallendem Schnee und Weihnachts-Konfetti zu schmücken, oder schalte es über den Theme-Button ein. Spieler bekommen außerdem eine Nikolausmütze im Avatar-Baukasten.",
+        es: "Nuevo tema de Navidad: elige Navidad como tema de quiz para vestir el proyector, los móviles y los tests a tu ritmo con colores festivos, nieve y confeti navideño, o cámbialo desde el botón de tema. Los jugadores también tienen un gorro de Papá Noel para su personaje.",
+        el: "Νέο θέμα Χριστουγέννων: διάλεξε Χριστούγεννα ως θέμα κουίζ για να ντύσεις τον προβολέα, τα κινητά των παικτών και τα τεστ ελεύθερου ρυθμού με γιορτινά χρώματα, χιόνι και κομφετί, ή άλλαξέ το από το κουμπί θέματος. Οι παίκτες έχουν πλέον και σκουφί Άγιου Βασίλη στον χαρακτήρα τους.",
+        pt: "Novo tema de Natal: escolhe Natal como tema do quiz para vestir o projetor, os telemóveis dos jogadores e os testes ao próprio ritmo com cores festivas, neve e confetis de Natal, ou alterna no botão de tema. Os jogadores também ganham um gorro de Pai Natal no criador de personagens.",
+        ro: "Temă nouă de Crăciun: alege Crăciun ca temă de quiz pentru a îmbrăca proiectorul, telefoanele jucătorilor și testele în ritm propriu cu culori festive, ninsoare și confetti, sau comută din butonul de temă. Jucătorii au acum și o căciulă de Moș Crăciun în editorul de personaje."
+      },
+      {
+        en: "Self-paced quizzes now show a badge and link shortcut in your library, JSON imports keep slides and YouTube videos, blank number answers are caught before saving, and removing a player mid-question closes early when everyone else has answered.",
+        fr: "Les tests autonomes affichent désormais un badge et un raccourci de lien dans votre bibliothèque, l'import JSON conserve les diapositives et vidéos YouTube, les réponses numériques vides sont signalées avant l'enregistrement et retirer un joueur en cours de question la ferme tôt si tous les autres ont répondu.",
+        de: "Selbstlern-Tests zeigen in deiner Bibliothek jetzt ein Abzeichen und einen Link-Button, JSON-Importe behalten Folien und YouTube-Videos, leere Zahlenantworten werden vor dem Speichern abgefangen, und das Entfernen eines Spielers während einer Frage schließt sie früh, wenn alle anderen geantwortet haben.",
+        es: "Los tests a tu ritmo ahora muestran una etiqueta y acceso directo al enlace en tu biblioteca, las importaciones JSON conservan diapositivas y vídeos de YouTube, las respuestas numéricas vacías se detectan antes de guardar y expulsar a un jugador en mitad de una pregunta la cierra antes si todos los demás respondieron.",
+        el: "Τα τεστ ελεύθερου ρυθμού εμφανίζουν πλέον ένδειξη και συντόμευση συνδέσμου στη βιβλιοθήκη, η εισαγωγή JSON διατηρεί διαφάνειες και βίντεο YouTube, οι κενές αριθμητικές απαντήσεις εντοπίζονται πριν την αποθήκευση και η απομάκρυνση παίκτη στη μέση μιας ερώτησης την κλείνει νωρίτερα αν απάντησαν όλοι οι υπόλοιποι.",
+        pt: "Os testes ao próprio ritmo passam a mostrar um selo e atalho de ligação na biblioteca, a importação JSON mantém diapositivos e vídeos do YouTube, respostas numéricas vazias são detetadas antes de guardar e remover um jogador a meio de uma pergunta fecha-a cedo se todos os outros já responderam.",
+        ro: "Testele în ritm propriu afișează acum o etichetă și un buton de link în bibliotecă, importurile JSON păstrează slide-urile și videoclipurile YouTube, răspunsurile numerice goale sunt prinse înainte de salvare, iar eliminarea unui jucător în timpul unei întrebări o închide devreme dacă toți ceilalți au răspuns."
+      }
+    ]
+  },
+  {
     date: "2026-11-28",
     items: [
       {

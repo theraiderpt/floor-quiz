@@ -13,7 +13,7 @@ import { Rooms, DEMO_PIN, sanitiseQuiz, cleanName } from "./game.js";
 import { DEMO_QUIZ } from "./demo.js";
 import { Attempts } from "./selfpaced.js";
 import { sendInviteEmail, mailEnabled } from "./mail.js";
-import { hashPassword, verifyPassword, randomToken } from "./auth.js";
+import { hashPassword, verifyPassword, randomToken, MAX_PASSWORD_CHARS } from "./auth.js";
 import { saveImageUpload, searchGiphy, saveGiphyGif, migrateGiphyImages, sweepOrphanUploads } from "./media.js";
 import { sessionCsv, csvFilename, emailSessionResults } from "./results.js";
 
@@ -36,9 +36,12 @@ app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
 app.use(compression());
-/* Raised to match maxHttpBufferSize above, so saving a quiz with pictures
-   over plain HTTP (PUT/POST /api/quizzes) isn't rejected either. */
-app.use(express.json({ limit: "8mb" }));
+/* Keep the global JSON limit tight so auth and gameplay routes cannot be fed
+   multi-megabyte bodies (which would stall synchronous scrypt or JSON parsing).
+   Only the base64 image upload endpoint needs 8mb (a 4MB GIF is ~5.3MB base64). */
+const smallJson = express.json({ limit: "512kb" });
+const uploadJson = express.json({ limit: "8mb" });
+app.use((req, res, next) => (req.path === "/api/uploads/image" ? uploadJson : smallJson)(req, res, next));
 app.use(
   helmet({
     contentSecurityPolicy: {
@@ -163,8 +166,9 @@ function setAuthCookie(req, res, payload) {
   );
 }
 
-function clearAuthCookie(res) {
-  res.setHeader("Set-Cookie", `${COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`);
+function clearAuthCookie(req, res) {
+  const secure = req.secure ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `${COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure}`);
 }
 
 function requireHost(req, res, next) {
@@ -282,7 +286,7 @@ app.post("/api/request-reset", resetRequestLimiter, (req, res) => {
   }
 });
 
-app.post("/api/logout", (req, res) => { clearAuthCookie(res); res.json({ ok: true }); });
+app.post("/api/logout", (req, res) => { clearAuthCookie(req, res); res.json({ ok: true }); });
 
 app.get("/api/me", (req, res) => {
   const host = hostFromPayload(currentAuth(req));
@@ -305,7 +309,7 @@ app.post("/api/admin/login", adminLoginLimiter, (req, res) => {
   res.json({ ok: true });
 });
 
-app.post("/api/admin/logout", (req, res) => { clearAuthCookie(res); res.json({ ok: true }); });
+app.post("/api/admin/logout", (req, res) => { clearAuthCookie(req, res); res.json({ ok: true }); });
 
 app.get("/api/admin/me", (req, res) => {
   const admin = adminFromPayload(currentAuth(req));
@@ -332,6 +336,7 @@ app.post("/api/invite/:token/complete", inviteLimiter, (req, res) => {
   if (!valid) return res.status(400).json({ error: "That invite link is invalid or has expired.", code: "invite_invalid" });
   const password = String(req.body?.password || "");
   if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters.", code: "pw_short" });
+  if (password.length > MAX_PASSWORD_CHARS) return res.status(400).json({ error: "Password is too long.", code: "pw_long" });
   store.hosts.setPassword(inv.host_id, hashPassword(password));
   store.invites.markUsed(inv.id);
   res.json({ ok: true });
@@ -362,6 +367,12 @@ app.post("/api/admin/hosts/:id/reinvite", requireAdmin, safe(async (req, res) =>
   res.json({ inviteLink, emailed: await emailInvite(host.email, inviteLink) });
 }));
 
+function disconnectHost(id) {
+  for (const s of io.sockets.sockets.values()) {
+    if (s.data.hostId === id) { s.data.isHost = false; s.disconnect(true); }
+  }
+}
+
 app.patch("/api/admin/hosts/:id", requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const host = store.hosts.get(id);
@@ -375,9 +386,7 @@ app.patch("/api/admin/hosts/:id", requireAdmin, (req, res) => {
     store.hosts.setStatus(id, req.body.status);
     audit(req.admin.email, req.body.status === "disabled" ? "host_disable" : "host_enable", host.email);
     /* Cut a disabled host's live connections now rather than at their next click. */
-    if (req.body.status === "disabled") {
-      for (const s of io.sockets.sockets.values()) if (s.data.hostId === id) { s.data.isHost = false; s.disconnect(true); }
-    }
+    if (req.body.status === "disabled") disconnectHost(id);
   }
   res.json(store.hosts.get(id));
 });
@@ -385,7 +394,10 @@ app.patch("/api/admin/hosts/:id", requireAdmin, (req, res) => {
 app.delete("/api/admin/hosts/:id", requireAdmin, (req, res) => {
   const host = store.hosts.get(Number(req.params.id));
   const ok = host ? store.hosts.remove(host.id) : false;
-  if (ok) audit(req.admin.email, "host_delete", host.email);
+  if (ok) {
+    disconnectHost(host.id);
+    audit(req.admin.email, "host_delete", host.email);
+  }
   res.json({ ok });
 });
 
@@ -488,6 +500,10 @@ const mediaLimiter = rateLimit({
    fine for a guard against a runaway client or a compromised account. */
 const UPLOAD_DAILY_BYTES = 60e6;
 const uploadUsage = new Map(); // hostId -> { bytes, resetAt }
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of uploadUsage) if (v.resetAt <= now) uploadUsage.delete(k);
+}, 60 * 60 * 1000).unref();
 
 function uploadUsageFor(hostId) {
   const now = Date.now();
@@ -539,11 +555,22 @@ app.get("/api/giphy/search", requireHost, mediaLimiter, async (req, res) => {
 
 app.get("/api/quizzes", requireHost, (req, res) => res.json(store.quizzes.list(req.hostAccount.id)));
 
+function parseCategoryId(raw, res) {
+  if (raw == null || raw === "") return { ok: true, id: null };
+  const id = Number(raw);
+  if (!Number.isInteger(id) || !store.categories.get(id)) {
+    res.status(400).json({ error: "Pick a valid category.", code: "cat_invalid" });
+    return { ok: false, id: null };
+  }
+  return { ok: true, id };
+}
+
 app.post("/api/quizzes", requireHost, (req, res) => {
   const { title, questions, joinMode, gapSeconds, deliveryMode, theme } = sanitiseQuiz(req.body);
   if (!questions.length) return res.status(400).json({ error: "Add at least one usable question.", code: "quiz_empty" });
-  const categoryId = req.body?.categoryId ? Number(req.body.categoryId) : null;
-  res.status(201).json(store.quizzes.create(title, questions, req.hostAccount.id, categoryId, joinMode, gapSeconds, deliveryMode, theme));
+  const cat = parseCategoryId(req.body?.categoryId, res);
+  if (!cat.ok) return;
+  res.status(201).json(store.quizzes.create(title, questions, req.hostAccount.id, cat.id, joinMode, gapSeconds, deliveryMode, theme));
 });
 
 app.put("/api/quizzes/:id", requireHost, (req, res) => {
@@ -551,8 +578,9 @@ app.put("/api/quizzes/:id", requireHost, (req, res) => {
   if (!store.quizzes.get(id, req.hostAccount.id)) return res.status(404).json({ error: "No such quiz.", code: "no_quiz" });
   const { title, questions, joinMode, gapSeconds, deliveryMode, theme } = sanitiseQuiz(req.body);
   if (!questions.length) return res.status(400).json({ error: "Add at least one usable question.", code: "quiz_empty" });
-  const categoryId = req.body?.categoryId ? Number(req.body.categoryId) : null;
-  res.json(store.quizzes.update(id, title, questions, categoryId, req.hostAccount.id, joinMode, gapSeconds, deliveryMode, theme));
+  const cat = parseCategoryId(req.body?.categoryId, res);
+  if (!cat.ok) return;
+  res.json(store.quizzes.update(id, title, questions, cat.id, req.hostAccount.id, joinMode, gapSeconds, deliveryMode, theme));
 });
 
 app.delete("/api/quizzes/:id", requireHost, (req, res) => {
@@ -654,7 +682,7 @@ function sharedQuiz(token) {
 app.get("/api/selfpaced/:token", selfpacedLimiter, (req, res) => {
   const quiz = sharedQuiz(req.params.token);
   if (!quiz) return res.status(404).json({ error: "That link isn't valid.", code: "link_invalid" });
-  res.json({ title: quiz.title, total: quiz.questions.length, joinMode: quiz.joinMode });
+  res.json({ title: quiz.title, total: quiz.questions.length, joinMode: quiz.joinMode, theme: quiz.theme });
 });
 
 app.post("/api/selfpaced/:token/start", selfpacedLimiter, (req, res) => {
@@ -707,11 +735,15 @@ app.post("/api/demo/start", demoLimiter, (req, res) => {
     return res.status(409).json({ error: "A demo is already running. Try again in a few minutes.", code: "demo_busy" });
   }
   /* A demo that just finished can still be in memory for its podium grace period. */
+  if (demo?.timer) clearTimeout(demo.timer);
   const leftover = rooms.get(DEMO_PIN);
   if (leftover) rooms.remove(DEMO_PIN, leftover);
   const game = rooms.create(sanitiseQuiz(DEMO_QUIZ), null, DEMO_HOST, DEMO_MAX_PLAYERS, { pin: DEMO_PIN, persist: false });
-  setTimeout(() => game.end(), DEMO_MAX_MS).unref();
-  demo = { token: randomToken(), game };
+  const timer = setTimeout(() => game.end(), DEMO_MAX_MS);
+  timer.unref?.();
+  const prevFinish = game.onFinish;
+  game.onFinish = cancelled => { clearTimeout(timer); prevFinish?.(cancelled); };
+  demo = { token: randomToken(), game, timer };
   const pass = sign({ demo: demo.token, exp: Date.now() + DEMO_MAX_MS });
   const secure = req.secure ? "; Secure" : "";
   res.setHeader("Set-Cookie", `${DEMO_COOKIE}=${encodeURIComponent(pass)}; HttpOnly; Path=/; Max-Age=${DEMO_MAX_MS / 1000}; SameSite=Lax${secure}`);
@@ -962,6 +994,10 @@ io.on("connection", socket => {
     g.answers.delete(playerId);
     g.broadcastLobby();
     g.broadcastState();
+    if (g.phase === "question") {
+      io.to(g.hostRoom).emit("answered", { answered: g.answers.size, connected: g.connectedCount() });
+      g.closeIfAllAnswered();
+    }
     ack?.({ ok: true });
   });
 

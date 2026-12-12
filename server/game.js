@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomInt } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { SCORING, FLOW, config } from "./config.js";
+import { SCORING, FLOW, config, cleanTheme } from "./config.js";
 import { store } from "./db.js";
 import { isGiphyUrl } from "./media.js";
 
@@ -54,7 +54,7 @@ export function cleanName(raw) {
 /* Option counts per avatar slot, mirrored by public/js/avatar.js. The phone
    sends whatever it likes, so every slot is clamped here before anyone
    else's screen renders it. */
-const AVATAR_SLOTS = { c: 8, s: 4, e: 6, m: 6, h: 6 };
+const AVATAR_SLOTS = { c: 8, s: 4, e: 6, m: 6, h: 7 };
 
 export function cleanAvatar(raw) {
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -112,7 +112,7 @@ export function sanitiseQuiz(input) {
   const joinMode = input?.joinMode === "name_email" ? "name_email" : "name";
   const gapSeconds = clamp(Number(input?.gapSeconds) || FLOW.scoresMs / 1000, 2, 30);
   const deliveryMode = input?.deliveryMode === "selfpaced" ? "selfpaced" : "live";
-  const theme = input?.theme === "dark" ? "dark" : "light";
+  const theme = cleanTheme(input?.theme);
   return { title, questions, joinMode, gapSeconds, deliveryMode, theme };
 }
 
@@ -424,6 +424,7 @@ export class Game {
     return {
       pin: this.pin,
       title: this.quiz.title,
+      theme: this.quiz.theme,
       phase: this.phase,
       qIndex: this.qIndex,
       total: this.total,
@@ -496,6 +497,9 @@ export class Game {
 
   submitAnswer(playerId, rawAnswer) {
     if (this.phase !== "question") return { error: "Too late.", code: "too_late" };
+    /* Enforce the same 250 ms grace as ask()'s close timer so a stalled event
+       loop or pending early-close timeout never scores a late answer. */
+    if (Date.now() > this.questionEndsAt + 250) return { error: "Too late.", code: "too_late" };
     const p = this.players.get(playerId);
     if (!p) return { error: "You are not in this game.", code: "not_in_game" };
     if (this.answers.has(playerId)) return { error: "Already answered.", code: "already_answered" };
@@ -750,7 +754,7 @@ export class Rooms {
 
   newPin() {
     for (let i = 0; i < 200; i++) {
-      const pin = String(Math.floor(1000 + Math.random() * 9000));
+      const pin = String(randomInt(1000, 10000));
       if (pin !== DEMO_PIN && !this.games.has(pin)) return pin;
     }
     throw Object.assign(new Error("No free PINs. Too many games are running at once."), { code: "no_pins" });
@@ -785,20 +789,17 @@ export class Rooms {
   get(pin) { return this.games.get(String(pin)); }
 
   close(pin) {
-    const g = this.games.get(String(pin));
+    const key = String(pin);
+    const g = this.games.get(key);
     if (!g) return;
     if (!g.finished) g.end();
-    g.destroy();
-    this.games.delete(String(pin));
+    this.remove(key, g);
   }
 
   sweep() {
     const cutoff = Date.now() - 4 * 60 * 60 * 1000;
     for (const [pin, g] of this.games) {
-      if (g.touchedAt < cutoff) {
-        g.destroy();
-        this.games.delete(pin);
-      }
+      if (g.touchedAt < cutoff) this.remove(pin, g);
     }
   }
 

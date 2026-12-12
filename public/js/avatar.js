@@ -6,7 +6,7 @@
 
   var NS = "http://www.w3.org/2000/svg";
   var INK = "#2b2b3a";
-  var SLOTS = { c: 8, s: 4, e: 6, m: 6, h: 6 };
+  var SLOTS = { c: 8, s: 4, e: 6, m: 6, h: 7 };
   var DEFAULT = { c: 0, s: 0, e: 0, m: 0, h: 0 };
 
   // [fill, outline]. The darker outline keeps light bodies visible on a white phone screen
@@ -110,6 +110,11 @@
       el(g, "path", { d: "M30,22 C22,18 16,8 18,0 C22,8 28,12 36,14 Z M70,22 C78,18 84,8 82,0 C78,8 72,12 64,14 Z", fill: "#fff6dc", stroke: INK, "stroke-width": 2, "stroke-linejoin": "round" });
       el(g, "path", { d: "M27,32 C27,6 73,6 73,32 Z", fill: "#a9b4c2", stroke: INK, "stroke-width": 2, "stroke-linejoin": "round" });
       el(g, "rect", { x: 25, y: 28, width: 50, height: 6, rx: 3, fill: "#7d8896", stroke: INK, "stroke-width": 1.5 });
+    } },
+    { name: "santa", draw: function (g) {
+      el(g, "path", { d: "M24,30 C27,5 62,2 84,26 C73,26 68,28 67,31 Z", fill: "#e63946", stroke: INK, "stroke-width": 2, "stroke-linejoin": "round" });
+      el(g, "rect", { x: 21, y: 26, width: 56, height: 10, rx: 5, fill: "#fff8ec", stroke: INK, "stroke-width": 2 });
+      el(g, "circle", { cx: 84, cy: 27, r: 6.5, fill: "#fff8ec", stroke: INK, "stroke-width": 2 });
     } }
   ];
 

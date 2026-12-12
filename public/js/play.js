@@ -25,6 +25,10 @@ function show(id) {
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("on"));
   $(id).classList.add("on");
   window.scrollTo(0, 0);
+  if (id === "s-join") {
+    gameThemeApplied = null;
+    window.FQTheme?.restore();
+  }
   /* Confetti is position:fixed and outlives a quick screen switch, so
      without this it would keep raining over whatever screen comes next. */
   document.querySelectorAll(".confetti-piece").forEach(p => p.remove());
@@ -43,6 +47,7 @@ const Session = {
 const socket = io({ transports: ["websocket", "polling"], reconnectionDelayMax: 4000 });
 
 const me = { pin: null, playerId: null, name: "", score: 0, streak: 0 };
+let gameThemeApplied = null;
 let currentQ = -1;
 let answered = false;
 let endsAt = 0;
@@ -70,10 +75,17 @@ $("jNick").addEventListener("click", () => { $("jName").value = randomNickname()
    games, so it should still be there next week, not only until the tab closes. */
 const AV_KEY = "cxq.avatar";
 const AV_SLOTS = [["c", "play.avColour"], ["s", "play.avBody"], ["e", "play.avEyes"], ["m", "play.avMouth"], ["h", "play.avHeadwear"]];
+let hadSavedAvatar = false;
 let avatar = (() => {
-  try { const raw = localStorage.getItem(AV_KEY); if (raw) return Avatar.normalize(JSON.parse(raw)); } catch { }
+  try {
+    const raw = localStorage.getItem(AV_KEY);
+    if (raw) { hadSavedAvatar = true; return Avatar.normalize(JSON.parse(raw)); }
+  } catch { }
   return Avatar.random();
 })();
+/* Returning players already have a saved character; folding the builder keeps
+   the Join button above the fold on compact 380x700 phones. */
+if (hadSavedAvatar) $("jAvBox")?.removeAttribute("open");
 
 function drawAvatar(id, size) { $(id).replaceChildren(Avatar.svg(avatar, size)); }
 
@@ -110,6 +122,7 @@ document.addEventListener("langchange", renderAvRows);
 
 $("jPin").addEventListener("input", e => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4); });
 $("jName").addEventListener("keydown", e => { if (e.key === "Enter") join(); });
+$("jEmail").addEventListener("keydown", e => { if (e.key === "Enter") join(); });
 $("jGo").addEventListener("click", () => join());
 $("fAgain").addEventListener("click", () => { Session.clear(); location.href = "/"; });
 
@@ -152,6 +165,12 @@ function join(rejoinWith) {
 
 function applyState(s) {
   if (!s) return;
+  /* A Christmas live quiz lights up players' phones together with the projector
+     once per game (non-persisting, so the player can still toggle away). */
+  if (s.theme === "xmas" && gameThemeApplied !== s.pin) {
+    gameThemeApplied = s.pin;
+    window.FQTheme?.set("xmas");
+  }
   if (s.phase === "question") {
     /* Rejoined (reload, locked phone) after already answering this one:
        go straight to "locked in" rather than offering a pad the server
@@ -515,10 +534,13 @@ function confetti(count = 46) {
      near-zero, which for a burst of falling pieces would read as an
      instant flash rather than nothing - skip spawning entirely instead. */
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const colors = ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)", "var(--live)"];
+  const xmas = document.documentElement.dataset.theme === "xmas";
+  const colors = xmas
+    ? ["#ff5a5f", "#ffd23f", "#3ddc97", "#fff8ec", "#ff8fa3"]
+    : ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)", "var(--live)"];
   for (let i = 0; i < count; i++) {
     const piece = document.createElement("span");
-    piece.className = "confetti-piece";
+    piece.className = xmas && i % 3 === 0 ? "confetti-piece round" : "confetti-piece";
     piece.style.left = Math.random() * 100 + "vw";
     piece.style.background = colors[Math.floor(Math.random() * colors.length)];
     piece.style.transform = "rotate(" + Math.floor(Math.random() * 360) + "deg)";

@@ -44,6 +44,11 @@ export const SCORING = {
   STREAK_CAP: 5
 };
 
+/* Supported projector and UI themes. Shared by db.js and game.js so both
+   accept the exact same set without a circular import. */
+export const THEMES = ["light", "dark", "xmas"];
+export const cleanTheme = t => (THEMES.includes(t) ? t : "light");
+
 /* How long the room sits on the reveal (answer breakdown) and the standings
    screen before the game moves on by itself. A host click still jumps ahead
    immediately; these just mean nobody has to. */
