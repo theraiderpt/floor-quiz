@@ -30,7 +30,7 @@ $("inviteWho").textContent = t("invite.checking");
   }
 })();
 
-$("inviteGo").addEventListener("click", async () => {
+async function completeInvite() {
   const err = $("inviteErr");
   err.textContent = "";
   const pw1 = $("pw1").value, pw2 = $("pw2").value;
@@ -44,4 +44,7 @@ $("inviteGo").addEventListener("click", async () => {
   } catch (e) {
     err.textContent = e.message;
   }
-});
+}
+
+$("inviteGo").addEventListener("click", completeInvite);
+$("pw2").addEventListener("keydown", e => { if (e.key === "Enter") completeInvite(); });

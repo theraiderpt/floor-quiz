@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomInt } from "node:crypto";
 import { SCORING } from "./config.js";
 import { store } from "./db.js";
 import {
@@ -107,7 +107,7 @@ class Attempt {
     this.finished = true;
     const standing = { name: this.name, email: this.email, score: this.score, correctCount: this.correctCount, answered: this.answered, log: this.log };
     try {
-      const pin = "SP" + String(Math.floor(1000 + Math.random() * 9000));
+      const pin = "SP" + String(randomInt(1000, 10000));
       this.sessionId = store.sessions.open(pin, this.quizId, this.quiz.title, this.hostId, "selfpaced");
       store.sessions.close(this.sessionId, [standing], this.quiz.questions.map(q => q.q));
     } catch (err) {
@@ -213,7 +213,7 @@ export class Attempts {
   }
 
   shared(quiz) {
-    const stamp = `${quiz.updated_at}|${quiz.questions.length}|${quiz.title}|${quiz.joinMode}|${quiz.gapSeconds}`;
+    const stamp = `${quiz.updated_at}|${quiz.questions.length}|${quiz.title}|${quiz.joinMode}|${quiz.gapSeconds}|${quiz.theme}`;
     const hit = this.quizCache.get(quiz.id);
     if (hit && hit.stamp === stamp) return hit.quiz;
     this.quizCache.set(quiz.id, { stamp, quiz });

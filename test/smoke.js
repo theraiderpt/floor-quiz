@@ -1386,6 +1386,34 @@ check("an old pass can't drive the next demo", staleResume.code === "auth", JSON
 rooms.get("1234")?.end();
 [demoHost, demoHost2, staleHost, demoPlayer.sock].forEach(s => s.disconnect());
 
+/* R8/R9/xmas live socket checks (before the wrong-PIN throttle locks 127.0.0.1). */
+{
+  const kHost = ioc(base, { extraHeaders: { Cookie: cookie }, transports: ["websocket"] });
+  await new Promise(r => kHost.on("connect", r));
+  const kGame = await new Promise(r => kHost.emit("host:create", {
+    quiz: { title: "Kick early close", theme: "xmas", questions: [{ type: "single", q: "Q", t: 30, opts: ["A", "B"], correct: 0 }] }
+  }, r));
+  const kp1 = ioc(base, { transports: ["websocket"] });
+  const kp2 = ioc(base, { transports: ["websocket"] });
+  await Promise.all([new Promise(r => kp1.on("connect", r)), new Promise(r => kp2.on("connect", r))]);
+  const j1 = await new Promise(r => kp1.emit("player:join", { pin: kGame.pin, name: "P1" }, r));
+  const j2 = await new Promise(r => kp2.emit("player:join", { pin: kGame.pin, name: "P2" }, r));
+  check("player join state includes theme xmas for a Christmas live quiz", j1.state?.theme === "xmas", JSON.stringify(j1.state));
+  const qOpen = waitFor(kp1, "state", s => s.phase === "question");
+  kHost.emit("host:start");
+  await qOpen;
+  await new Promise(r => kp1.emit("player:answer", { answer: 0 }, r));
+  const revealAfterKick = waitFor(kHost, "reveal", () => true, 4000);
+  await new Promise(r => kHost.emit("host:kick", { playerId: j2.playerId }, r));
+  const rev = await revealAfterKick;
+  check("kicking the last unanswered player closes the question early", rev && rev.answered === 1 && rev.connected === 1, JSON.stringify(rev));
+  rooms.close(kGame.pin);
+  check("Rooms.close removes playerIndex entries for closed rooms", !rooms.playerIndex.has(kp1.id));
+  kp1.disconnect();
+  kp2.disconnect();
+  kHost.disconnect();
+}
+
 /* Wrong-PIN guessing is throttled; run last since it locks this IP out for a minute. */
 /* Five sockets x 14 guesses: each stays under the per-socket event rate limit, so
    what's being measured is the per-IP wrong-PIN throttle. */
@@ -1564,6 +1592,97 @@ check("results past the retention period are deleted with their player rows",
   check("shutdown saves an unfinished attempt that answered something", saved >= 1 && midSession?.ended_at && midSession.results[0]?.name === "Midway", JSON.stringify(midSession)?.slice(0, 160));
   const hAfter = await (await fetch(base + "/api/health")).json();
   check("a saved attempt no longer holds up a deploy", hAfter.attempts < hBefore.attempts, JSON.stringify(hAfter));
+}
+
+/* ---- 2026-12-12 review fixes and Christmas theme ---- */
+{
+  const { Game, cleanAvatar } = await import("../server/game.js");
+  const { verifyPassword, hashPassword, MAX_PASSWORD_CHARS } = await import("../server/auth.js");
+  const vm = await import("node:vm");
+
+  /* Christmas theme across quizzes, self-paced metadata, live state, avatar Santa hat and i18n. */
+  const xmasQuiz = await (await fetch(base + "/api/quizzes", {
+    method: "POST", headers: { ...jsonHdr, Cookie: cookie },
+    body: JSON.stringify({ title: "Xmas Quiz", theme: "xmas", deliveryMode: "selfpaced", questions: [{ q: "Ho?", t: 20, opts: ["Yes", "No"], correct: 0 }] })
+  })).json();
+  check("theme xmas round-trips through quiz create", xmasQuiz.theme === "xmas", JSON.stringify(xmasQuiz));
+  const xmasMeta = await (await fetch(base + "/api/selfpaced/" + xmasQuiz.shareToken)).json();
+  check("self-paced quiz metadata includes theme xmas", xmasMeta.theme === "xmas", JSON.stringify(xmasMeta));
+  check("avatar Santa hat slot (h: 6) is accepted and h: 7 clamps to 0",
+    cleanAvatar({ h: 6 }).h === 6 && cleanAvatar({ h: 7 }).h === 0,
+    JSON.stringify([cleanAvatar({ h: 6 }), cleanAvatar({ h: 7 })]));
+
+  const loc = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/js/locales.js", import.meta.url), "utf8"), { window: loc });
+  const newKeys = ["host.themeXmas", "err.pw_long"];
+  const missingNew = ["en", "fr", "de", "es", "el", "pt", "ro"].flatMap(l => newKeys.filter(k => !loc.FQ_LOCALES[l][k]).map(k => l + ":" + k));
+  check("Christmas theme and new error strings exist in all seven languages", !missingNew.length, missingNew.join(", "));
+
+  /* R2: password cap and tightened global JSON body limit. */
+  const storedHash = hashPassword("short-pass-123");
+  check("verifyPassword rejects oversized passwords without stalling", verifyPassword("x".repeat(MAX_PASSWORD_CHARS + 1), storedHash) === false);
+  const bigBody = await fetch(base + "/api/login", {
+    method: "POST", headers: jsonHdr,
+    body: JSON.stringify({ email: "a@b.c", password: "x".repeat(600000) })
+  });
+  check("global JSON limit rejects multi-hundred-KB auth payloads with 413", bigBody.status === 413, "got " + bigBody.status);
+
+  /* R3: submitAnswer rejects late answers past the 250ms grace window. */
+  const lateGame = new Game({
+    pin: "9996",
+    quiz: { title: "Late check", theme: "xmas", questions: [{ type: "single", q: "Q", t: 20, opts: ["a", "b"], correct: 0 }] },
+    quizId: null, io: { to: () => ({ emit: () => {} }) }, hostId: hostA.id, maxPlayers: 10, persist: false
+  });
+  const lateP = lateGame.addPlayer({ id: "late-sock" }, "Late");
+  lateGame.start();
+  check("live game state includes quiz theme for players", lateGame.publicState(lateGame.players.get(lateP.playerId)).theme === "xmas");
+  lateGame.questionEndsAt = Date.now() - 500;
+  const lateRes = lateGame.submitAnswer(lateP.playerId, 0);
+  lateGame.destroy();
+  check("submitAnswer rejects answers past the server deadline grace window", lateRes.code === "too_late", JSON.stringify(lateRes));
+
+  /* R7: invalid categoryId returns 400 cat_invalid on POST and PUT. */
+  const badCatPost = await fetch(base + "/api/quizzes", {
+    method: "POST", headers: { ...jsonHdr, Cookie: cookie },
+    body: JSON.stringify({ title: "Bad cat", categoryId: 999999, questions: [{ q: "Q", t: 20, opts: ["a", "b"], correct: 0 }] })
+  });
+  const badCatPut = await fetch(base + "/api/quizzes/" + xmasQuiz.id, {
+    method: "PUT", headers: { ...jsonHdr, Cookie: cookie },
+    body: JSON.stringify({ title: "Bad cat", categoryId: 999999, questions: [{ q: "Q", t: 20, opts: ["a", "b"], correct: 0 }] })
+  });
+  check("invalid categoryId returns 400 cat_invalid instead of 500",
+    badCatPost.status === 400 && (await badCatPost.json()).code === "cat_invalid" &&
+    badCatPut.status === 400 && (await badCatPut.json()).code === "cat_invalid",
+    badCatPost.status + "/" + badCatPut.status);
+
+  /* R10: deleting a host immediately disconnects their active sockets. */
+  const tempHost = await (await fetch(base + "/api/admin/hosts", {
+    method: "POST", headers: { ...jsonHdr, Cookie: adminCookie },
+    body: JSON.stringify({ email: "delhost@smoke.test", maxPlayers: 50 })
+  })).json();
+  const invToken = tempHost.inviteLink.split("/").pop();
+  const tooLongInv = await fetch(base + "/api/invite/" + invToken + "/complete", {
+    method: "POST", headers: jsonHdr,
+    body: JSON.stringify({ password: "p".repeat(MAX_PASSWORD_CHARS + 1) })
+  });
+  check("invite completion rejects oversized password with pw_long",
+    tooLongInv.status === 400 && (await tooLongInv.json()).code === "pw_long", "got " + tooLongInv.status);
+  await fetch(base + "/api/invite/" + invToken + "/complete", {
+    method: "POST", headers: jsonHdr,
+    body: JSON.stringify({ password: "temp-host-pass-123" })
+  });
+  const thLogin = await fetch(base + "/api/login", {
+    method: "POST", headers: { ...jsonHdr, "X-Forwarded-For": "10.0.0.99" },
+    body: JSON.stringify({ email: "delhost@smoke.test", password: "temp-host-pass-123" })
+  });
+  const thCookie = cookieOf(thLogin);
+  const thSock = ioc(base, { extraHeaders: { Cookie: thCookie }, transports: ["websocket"] });
+  await new Promise(r => thSock.on("connect", r));
+  const thDisconnected = new Promise(r => thSock.on("disconnect", () => r(true)));
+  await fetch(base + "/api/admin/hosts/" + tempHost.host.id, { method: "DELETE", headers: { Cookie: adminCookie } });
+  const wasCut = await Promise.race([thDisconnected, sleep(2000).then(() => false)]);
+  check("deleting a host disconnects their live socket", wasCut === true);
+  thSock.disconnect();
 }
 
 /* ---- done ---- */

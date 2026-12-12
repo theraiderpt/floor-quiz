@@ -61,10 +61,12 @@ async function init() {
   }
   $("tTitle").textContent = S.meta.title;
   $("tEmailField").hidden = S.meta.joinMode !== "name_email";
+  if (S.meta.theme === "xmas" || S.meta.theme === "dark") window.FQTheme?.set(S.meta.theme);
 }
 init();
 
 $("tName").addEventListener("keydown", e => { if (e.key === "Enter") start(); });
+$("tEmail").addEventListener("keydown", e => { if (e.key === "Enter") start(); });
 $("tStart").addEventListener("click", start);
 
 async function start() {
@@ -212,7 +214,7 @@ function showFeedback(res) {
     $("fbPts").textContent = "";
     $("fbSub").textContent = t("common.totalPoints", { n: S.score });
   } else {
-    Sound.play(res.correct ? "correct" : "incorrect");
+    window.Sound?.play?.(res.correct ? "correct" : "incorrect");
     v.textContent = res.correct ? t("common.correct") : t("common.notThisTime");
     v.className = "verdict " + (res.correct ? "good" : "bad");
     $("fbPts").textContent = res.points ? "+" + res.points : "+0";
@@ -236,7 +238,7 @@ function showFeedback(res) {
 function showFinal(res) {
   $("finScore").textContent = t("common.pts", { n: res.score });
   $("finSub").textContent = t("common.rightOutOf", { right: res.correctCount, total: res.answered });
-  Sound.play("podium");
+  window.Sound?.play?.("podium");
   confetti();
   show("t-final");
 }
@@ -250,10 +252,13 @@ function confetti(count = 46) {
      near-zero, which for a burst of falling pieces would read as an
      instant flash rather than nothing - skip spawning entirely instead. */
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const colors = ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)", "var(--live)"];
+  const xmas = document.documentElement.dataset.theme === "xmas";
+  const colors = xmas
+    ? ["#ff5a5f", "#ffd23f", "#3ddc97", "#fff8ec", "#ff8fa3"]
+    : ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)", "var(--live)"];
   for (let i = 0; i < count; i++) {
     const piece = document.createElement("span");
-    piece.className = "confetti-piece";
+    piece.className = xmas && i % 3 === 0 ? "confetti-piece round" : "confetti-piece";
     piece.style.left = Math.random() * 100 + "vw";
     piece.style.background = colors[Math.floor(Math.random() * colors.length)];
     piece.style.transform = "rotate(" + Math.floor(Math.random() * 360) + "deg)";

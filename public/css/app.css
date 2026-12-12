@@ -40,6 +40,16 @@
      ground and the card they sit on. */
   --ctl:var(--muted);
 }
+[data-theme="xmas"]{
+  color-scheme:dark;
+  /* Evergreen pine ground, spruce sticker cards, warm snow ink and champagne
+     gold control borders. Answer tiles keep their high-contrast fills and
+     dark --tfg ink so questions stay effortless to read on projectors. */
+  --bg:#0f2d22; --card:#174233; --ink:#fff8ec; --line:#071912;
+  --muted:#c6dfd2; --live:#4ce39a; --live-rgb:76,227,154; --danger:#ff8c8c;
+  --ink-3:#205743;
+  --ctl:#e6c26e;
+}
 :root{
   --shadow-edge:0 4px 0 var(--line);
   /* Aliases from the old palette, so rules not yet restyled keep working:
@@ -70,7 +80,7 @@ a{color:var(--chalk)}
 .dot.down{background:var(--danger);animation:none}
 
 /* layout */
-.screen{display:none;min-height:100vh;min-height:100dvh;flex-direction:column}
+.screen{display:none;min-height:100vh;min-height:100dvh;flex-direction:column;position:relative;z-index:1}
 .screen.on{display:flex}
 .stage{flex:1;padding:var(--pad);display:flex;flex-direction:column;gap:clamp(14px,2.4vh,26px);max-width:1180px;width:100%;margin:0 auto}
 .stage.center{justify-content:center;align-items:center;text-align:center}
@@ -379,6 +389,7 @@ a.btn{text-decoration:none}
    then removes them once the fall animation ends. */
 .confetti-piece{position:fixed;top:-12px;width:8px;height:14px;border-radius:2px;opacity:.95;
   pointer-events:none;z-index:70;animation:confettifall linear forwards}
+.confetti-piece.round{width:10px;height:10px;border-radius:50%}
 @keyframes confettifall{to{transform:translateY(105vh) rotate(600deg);opacity:.3}}
 
 /* streak badge: shown on a player's own result when they're a few correct
@@ -497,6 +508,7 @@ a.btn{text-decoration:none}
   .flood .stage,.popicon,.phone .pod,.streakbadge{animation:none}
   /* The projector podium shows finished, with the headline, straight away. */
   #s-final .pod,#s-final #fWinner,#s-final .board,.chip.new,.counter.fastest{animation:none}
+  .xmas-snow{display:none}
 }
 
 /* Layout helpers. The CSP (helmet, style-src 'self') blocks inline style=""
@@ -575,3 +587,29 @@ a.btn{text-decoration:none}
 .qmedia .qimg{max-height:30vh}
 .qmedia.compact .qimg{max-height:18vh}
 .note.warn{color:var(--danger);font-weight:700;max-width:640px;margin-left:auto;margin-right:auto}
+
+/* Christmas theme accents: subtle snow speckle on the pine ground, a candy-cane
+   ribbon along the sticky strip, gold card trim on projector hero cards, and
+   gentle snowfall behind the stage (z-index 0, so text is never obscured). */
+[data-theme="xmas"] body{
+  background-image:
+    radial-gradient(circle at 20px 20px,rgba(255,248,236,.07) 2px,transparent 2.5px),
+    radial-gradient(circle at 60px 60px,rgba(230,194,110,.06) 1.5px,transparent 2px);
+  background-size:80px 80px;
+}
+[data-theme="xmas"] .strip{padding-top:16px}
+[data-theme="xmas"] .strip::before{
+  content:"";position:absolute;inset:0 0 auto 0;height:5px;
+  background:repeating-linear-gradient(135deg,#e63946 0 12px,#fff8ec 12px 24px,#1e824c 24px 36px,#ffd23f 36px 48px);
+}
+[data-theme="xmas"] .pinbox,[data-theme="xmas"] .qtext{
+  box-shadow:0 6px 0 var(--line),inset 0 4px 0 rgba(230,194,110,.55);
+}
+[data-theme="xmas"] .themetoggle{color:#ffd23f}
+.xmas-snow{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.xmas-flake{position:absolute;top:-14px;border-radius:50%;background:#fff8ec;animation:xmasfall linear infinite}
+@keyframes xmasfall{
+  0%{transform:translate3d(0,-14px,0)}
+  50%{transform:translate3d(18px,52vh,0)}
+  100%{transform:translate3d(-12px,106vh,0)}
+}

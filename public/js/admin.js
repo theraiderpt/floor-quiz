@@ -103,8 +103,10 @@ async function loadOverview() {
     const del = el("button", "iconbtn", "✕"); del.title = t("admin.deleteGame");
     del.addEventListener("click", async () => {
       if (!confirm(t("admin.confirmDeleteGame", { title: g.title, n: g.player_count }))) return;
-      await api("/admin/games/" + g.id, { method: "DELETE" });
-      await loadOverview();
+      try {
+        await api("/admin/games/" + g.id, { method: "DELETE" });
+        await loadOverview();
+      } catch (e) { alert(e.message); }
     });
     const acts = el("div", "acts"); acts.appendChild(del);
     item.appendChild(acts);
@@ -180,8 +182,10 @@ async function loadHosts() {
     quotaInp.style.maxWidth = "110px";
     const saveQuota = el("button", "iconbtn", "✓"); saveQuota.title = t("admin.saveLimit");
     saveQuota.addEventListener("click", async () => {
-      await api("/admin/hosts/" + h.id, { method: "PATCH", body: { maxPlayers: parseInt(quotaInp.value, 10) || 400 } });
-      await loadHosts();
+      try {
+        await api("/admin/hosts/" + h.id, { method: "PATCH", body: { maxPlayers: parseInt(quotaInp.value, 10) || 400 } });
+        await loadHosts();
+      } catch (e) { alert(e.message); }
     });
     quotaRow.append(quotaInp, saveQuota);
     body.appendChild(quotaRow);
@@ -191,20 +195,26 @@ async function loadHosts() {
     const toggle = el("button", "iconbtn", h.status === "disabled" ? "▶" : "⏸");
     toggle.title = h.status === "disabled" ? t("admin.enable") : t("admin.disable");
     toggle.addEventListener("click", async () => {
-      await api("/admin/hosts/" + h.id, { method: "PATCH", body: { status: h.status === "disabled" ? "active" : "disabled" } });
-      await loadHosts();
+      try {
+        await api("/admin/hosts/" + h.id, { method: "PATCH", body: { status: h.status === "disabled" ? "active" : "disabled" } });
+        await loadHosts();
+      } catch (e) { alert(e.message); }
     });
     const invite = el("button", "iconbtn", "↻"); invite.title = t("admin.newInvite");
     invite.addEventListener("click", async () => {
-      const res = await api("/admin/hosts/" + h.id + "/reinvite", { method: "POST" });
-      $("hInviteNote").textContent = inviteNote(h.email, res);
-      await loadHosts();
+      try {
+        const res = await api("/admin/hosts/" + h.id + "/reinvite", { method: "POST" });
+        $("hInviteNote").textContent = inviteNote(h.email, res);
+        await loadHosts();
+      } catch (e) { alert(e.message); }
     });
     const del = el("button", "iconbtn", "✕"); del.title = t("admin.deleteHost");
     del.addEventListener("click", async () => {
       if (!confirm(t("admin.confirmDeleteHost", { email: h.email }))) return;
-      await api("/admin/hosts/" + h.id, { method: "DELETE" });
-      await loadHosts();
+      try {
+        await api("/admin/hosts/" + h.id, { method: "DELETE" });
+        await loadHosts();
+      } catch (e) { alert(e.message); }
     });
     acts.append(toggle, invite, del);
     item.appendChild(acts);
@@ -240,8 +250,10 @@ async function loadCategories() {
     const del = el("button", "iconbtn", "✕"); del.title = t("admin.deleteCategory");
     del.addEventListener("click", async () => {
       if (!confirm(t("admin.confirmDeleteCategory", { name: c.name }))) return;
-      await api("/admin/categories/" + c.id, { method: "DELETE" });
-      await loadCategories();
+      try {
+        await api("/admin/categories/" + c.id, { method: "DELETE" });
+        await loadCategories();
+      } catch (e) { alert(e.message); }
     });
     const acts = el("div", "acts"); acts.appendChild(del);
     item.appendChild(acts);
@@ -299,10 +311,14 @@ $("bAdd").addEventListener("click", async () => {
     opts,
     correct: picked ? parseInt(picked.value, 10) : 0
   };
-  await api("/admin/bank", { method: "POST", body });
-  $("bQ").value = "";
-  renderBankOpts();
-  await renderBankList();
+  try {
+    await api("/admin/bank", { method: "POST", body });
+    $("bQ").value = "";
+    renderBankOpts();
+    await renderBankList();
+  } catch (e) {
+    alert(e.message);
+  }
 });
 
 async function renderBankList() {
@@ -322,8 +338,10 @@ async function renderBankList() {
     item.appendChild(body);
     const del = el("button", "iconbtn", "✕"); del.title = t("common.delete");
     del.addEventListener("click", async () => {
-      await api("/admin/bank/" + q.id, { method: "DELETE" });
-      await renderBankList();
+      try {
+        await api("/admin/bank/" + q.id, { method: "DELETE" });
+        await renderBankList();
+      } catch (e) { alert(e.message); }
     });
     const acts = el("div", "acts"); acts.appendChild(del);
     item.appendChild(acts);

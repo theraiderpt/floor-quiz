@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { config } from "./config.js";
+import { config, cleanTheme } from "./config.js";
 import { QUESTION_BANK_SEED } from "./question-bank-seed.js";
 import { randomToken } from "./auth.js";
 
@@ -118,7 +118,7 @@ ensureColumn("results", "answers_json", "TEXT");
    share_token is only ever set for 'selfpaced' quizzes. */
 ensureColumn("quizzes", "delivery_mode", "TEXT NOT NULL DEFAULT 'live'");
 ensureColumn("quizzes", "share_token", "TEXT");
-/* Projector look for the live screen: 'light' or 'dark'. */
+/* Projector look for the live screen: 'light', 'dark', or 'xmas'. */
 ensureColumn("quizzes", "theme", "TEXT NOT NULL DEFAULT 'light'");
 /* Set when a host asks for a new link (forgot password / expired invite) and
    cleared once an admin re-issues one, so the admin list can show who is waiting. */
@@ -339,7 +339,7 @@ const parseQuiz = row =>
     joinMode: row.join_mode || "name",
     gapSeconds: row.gap_seconds || 5,
     deliveryMode: row.delivery_mode || "live",
-    theme: row.theme === "dark" ? "dark" : "light",
+    theme: cleanTheme(row.theme),
     shareToken: row.share_token || null,
     updated_at: row.updated_at,
     host_id: row.host_id
@@ -379,7 +379,7 @@ export const store = {
       const mode = deliveryMode === "selfpaced" ? "selfpaced" : "live";
       const shareToken = mode === "selfpaced" ? randomToken() : null;
       const info = stmt.insertQuiz.run(
-        title, JSON.stringify(questions), hostId, categoryId || null, joinMode || "name", gapSeconds || 5, mode, theme === "dark" ? "dark" : "light", shareToken
+        title, JSON.stringify(questions), hostId, categoryId || null, joinMode || "name", gapSeconds || 5, mode, cleanTheme(theme), shareToken
       );
       return store.quizzes.get(info.lastInsertRowid, hostId);
     },
@@ -393,7 +393,7 @@ export const store = {
       const existing = stmt.getQuiz.get(id);
       const shareToken = mode === "selfpaced" ? (existing?.share_token || randomToken()) : null;
       stmt.updateQuiz.run(
-        title, JSON.stringify(questions), categoryId || null, joinMode || "name", gapSeconds || 5, mode, theme === "dark" ? "dark" : "light", shareToken, id
+        title, JSON.stringify(questions), categoryId || null, joinMode || "name", gapSeconds || 5, mode, cleanTheme(theme), shareToken, id
       );
       return store.quizzes.get(id, hostId);
     },

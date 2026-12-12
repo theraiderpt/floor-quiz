@@ -36,7 +36,7 @@ function show(id) {
   if (!GAME_SCREENS.includes(id)) window.FQTheme?.restore();
   /* `state` re-shows s-play on every answer, so only a real screen change
      may touch the music, or the question loop would restart each time. */
-  if (id !== show.current) Sound.music(id === "s-lobby" ? "lobby" : null);
+  if (id !== show.current) window.Sound?.music?.(id === "s-lobby" ? "lobby" : null);
   show.current = id;
   /* Confetti is position:fixed and outlives a quick screen switch (its own
      fall animation runs a couple of seconds), so without this a host who
@@ -158,16 +158,24 @@ async function openLibrary() {
     const meta = el("div", "meta");
     meta.appendChild(el("span", null, t("host.nQuestions", { n: q.questions.length })));
     meta.appendChild(el("span", null, t("host.approxMin", { n: Math.ceil(q.questions.reduce((s, x) => s + x.t + 12, 0) / 60) })));
+    if (q.deliveryMode === "selfpaced") meta.appendChild(el("span", null, t("strip.selfPaced")));
     meta.appendChild(el("span", null, t("host.edited", { when: q.updated_at.replace("T", " ").slice(0, 16) })));
     body.appendChild(meta);
     item.appendChild(body);
 
     const acts = el("div", "acts");
-    const play = el("button", "iconbtn", "▶"); play.title = t("host.openLobby");
-    play.addEventListener("click", () => { S.quiz = structuredClone(q); createGame(); });
+    if (q.deliveryMode === "selfpaced") {
+      const share = el("button", "iconbtn", "🔗"); share.title = t("host.copyLink");
+      share.addEventListener("click", () => { S.quiz = structuredClone(q); openSetup(); });
+      acts.append(share);
+    } else {
+      const play = el("button", "iconbtn", "▶"); play.title = t("host.openLobby");
+      play.addEventListener("click", () => { S.quiz = structuredClone(q); createGame(); });
+      acts.append(play);
+    }
     const ed = el("button", "iconbtn", "✎"); ed.title = t("common.edit");
     ed.addEventListener("click", () => { S.quiz = structuredClone(q); openSetup(); });
-    acts.append(play, ed);
+    acts.append(ed);
     item.appendChild(acts);
     wrap.appendChild(item);
   });
@@ -176,9 +184,13 @@ async function openLibrary() {
 
 $("libNew").addEventListener("click", () => { S.quiz = { id: null, title: t("host.newQuizTitle"), questions: [], categoryId: null, joinMode: "name", gapSeconds: 5, deliveryMode: "live", theme: "light", shareToken: null }; openSetup(); });
 $("libSample").addEventListener("click", async () => {
-  const saved = await api("/quizzes", { method: "POST", body: SAMPLE });
-  S.quiz = saved;
-  openSetup();
+  try {
+    const saved = await api("/quizzes", { method: "POST", body: SAMPLE });
+    S.quiz = saved;
+    openSetup();
+  } catch (e) {
+    alert(e.message);
+  }
 });
 $("libImport").addEventListener("click", () => $("fileIn").click());
 $("goHistory").addEventListener("click", openHistory);
@@ -201,7 +213,8 @@ $("fileIn").addEventListener("change", e => {
     if (!parsed) return alert(t("host.importFailed"));
     S.quiz = {
       id: null, title: parsed.title, questions: parsed.questions, categoryId: null,
-      joinMode: parsed.joinMode || "name", gapSeconds: parsed.gapSeconds || 5, deliveryMode: parsed.deliveryMode || "live", theme: parsed.theme === "dark" ? "dark" : "light", shareToken: null
+      joinMode: parsed.joinMode || "name", gapSeconds: parsed.gapSeconds || 5, deliveryMode: parsed.deliveryMode || "live",
+      theme: ["light", "dark", "xmas"].includes(parsed.theme) ? parsed.theme : "light", shareToken: null
     };
     openSetup();
   };
@@ -322,14 +335,22 @@ $("addQ").addEventListener("click", () => openEditor(-1));
 $("browseBank").addEventListener("click", openBank);
 
 $("saveQuiz").addEventListener("click", async () => {
-  await persistQuiz();
-  await openLibrary();
+  try {
+    await persistQuiz();
+    await openLibrary();
+  } catch (e) {
+    alert(e.message);
+  }
 });
 
 $("deleteQuiz").addEventListener("click", async () => {
   if (!S.quiz.id || !confirm(t("host.confirmDeleteQuiz"))) return;
-  await api("/quizzes/" + S.quiz.id, { method: "DELETE" });
-  await openLibrary();
+  try {
+    await api("/quizzes/" + S.quiz.id, { method: "DELETE" });
+    await openLibrary();
+  } catch (e) {
+    alert(e.message);
+  }
 });
 
 $("exportBtn").addEventListener("click", () => {
@@ -553,7 +574,7 @@ $("eFmt").addEventListener("click", e => {
   if (b) applyFormat(b.dataset.fmt);
 });
 document.addEventListener("keydown", e => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || $("s-edit").hidden === true) return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !$("s-edit").classList.contains("on")) return;
   const kind = { b: "bold", i: "italic", u: "underline" }[e.key.toLowerCase()];
   const n = e.target;
   if (!kind || !(n.id === "eQ" || (n.matches?.("input.inp") && n.closest("#eOpts")))) return;
@@ -709,8 +730,9 @@ $("eSave").addEventListener("click", () => {
   if (type === "text") {
     q = { type, q: text, t: secs, ...editorMedia() };
   } else if (type === "numeric") {
-    const target = Number($("eTarget").value);
-    if (!Number.isFinite(target)) return alert(t("host.enterNumber"));
+    const rawTarget = $("eTarget").value.trim();
+    const target = Number(rawTarget);
+    if (!rawTarget || !Number.isFinite(target)) return alert(t("host.enterNumber"));
     const tolerance = Math.max(0, Number($("eTolerance").value) || 0);
     q = { type, q: text, t: secs, ...editorMedia(), target, tolerance };
   } else if (type === "multi") {
@@ -774,9 +796,13 @@ async function renderBankPick() {
 /* -------------------------------------------------------------- game ---- */
 
 $("openLobby").addEventListener("click", async () => {
-  await persistQuiz();
-  if (S.quiz.deliveryMode === "selfpaced") return showShareLink();
-  createGame();
+  try {
+    await persistQuiz();
+    if (S.quiz.deliveryMode === "selfpaced") return showShareLink();
+    createGame();
+  } catch (e) {
+    alert(e.message);
+  }
 });
 
 function createGame() {
@@ -922,10 +948,10 @@ socket.on("state", s => {
     S.endsAt = Date.now() + s.msLeft;
     runClock(s.question.t * 1000);
     show("s-play");
-    Sound.music("think");
+    window.Sound?.music?.("think");
   } else if (s.phase === "reveal") {
     stopClock();
-    Sound.music(null);
+    window.Sound?.music?.(null);
     $("pClock").textContent = "0";
     $("pFill").style.width = "0%";
   }
@@ -973,7 +999,7 @@ socket.on("answered", d => { $("pAnswered").textContent = d.answered; });
 
 socket.on("reveal", d => {
   stopClock();
-  Sound.play("reveal");
+  window.Sound?.play?.("reveal");
   // Collapsed, not just invisible, so the reveal tiles take the space.
   $("pTimerWrap").hidden = true;
   $("pSkip").hidden = true;
@@ -1048,7 +1074,7 @@ socket.on("scores", d => {
 
 socket.on("final", d => {
   stopClock();
-  Sound.play("podium");
+  window.Sound?.play?.("podium");
   S.sessionId = d.sessionId;
   $("fQuiz").textContent = S.quiz.title;
   $("fPlayers").textContent = d.board.length;
@@ -1099,10 +1125,13 @@ function confetti(count = 46) {
      near-zero, which for a burst of falling pieces would read as an
      instant flash rather than nothing - skip spawning entirely instead. */
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const colors = ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)", "var(--live)"];
+  const xmas = document.documentElement.dataset.theme === "xmas";
+  const colors = xmas
+    ? ["#ff5a5f", "#ffd23f", "#3ddc97", "#fff8ec", "#ff8fa3"]
+    : ["var(--a1)", "var(--a2)", "var(--a3)", "var(--a4)", "var(--live)"];
   for (let i = 0; i < count; i++) {
     const piece = document.createElement("span");
-    piece.className = "confetti-piece";
+    piece.className = xmas && i % 3 === 0 ? "confetti-piece round" : "confetti-piece";
     piece.style.left = Math.random() * 100 + "vw";
     piece.style.background = colors[Math.floor(Math.random() * colors.length)];
     piece.style.transform = "rotate(" + Math.floor(Math.random() * 360) + "deg)";
@@ -1127,7 +1156,7 @@ function runClock(durMs) {
     const seconds = Math.ceil(left / 1000);
     clock.textContent = seconds;
     /* Kahoot's countdown tick, last three seconds only, once per second. */
-    if (left > 0 && seconds <= 3 && seconds !== lastTickSecond) { lastTickSecond = seconds; Sound.play("tick"); }
+    if (left > 0 && seconds <= 3 && seconds !== lastTickSecond) { lastTickSecond = seconds; window.Sound?.play?.("tick"); }
     S.raf = left > 0 ? requestAnimationFrame(step) : null;
   };
   S.raf = requestAnimationFrame(step);
@@ -1361,7 +1390,10 @@ function parseImport(name, text) {
       const questions = arr.map(o => {
         const type = ["single", "multi", "text", "numeric"].includes(o.type) ? o.type : "single";
         const q = { type, q: String(o.q || o.question || "").trim(), t: parseInt(o.t || o.time || 20, 10) || 20 };
-        if (typeof o.img === "string" && o.img) q.img = o.img;
+        const yt = o.yt ? Media.youtubeId(o.yt) : null;
+        if (yt) q.yt = yt;
+        else if (Array.isArray(o.slides) && o.slides.length) q.slides = o.slides.filter(u => typeof u === "string" && u).slice(0, MAX_SLIDES);
+        else if (typeof o.img === "string" && o.img) q.img = o.img;
         if (type === "numeric") {
           q.target = Number(o.target);
           q.tolerance = Math.max(0, Number(o.tolerance) || 0);
